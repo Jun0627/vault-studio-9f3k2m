@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#060910">
+<meta name="color-scheme" content="dark">
+<title>비밀 아지트</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='25' font-size='24'%3E%F0%9F%94%92%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<section id="lock" class="lock" aria-label="잠금 화면">
+  <div class="lock-card">
+    <span class="badge">SECRET</span>
+    <h1 class="lock-title">비밀 아지트</h1>
+    <p class="lock-sub">형님 &amp; 루루 · 4자리 PIN</p>
+    <div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <p class="lock-msg" id="lockMsg" role="status" aria-live="polite"></p>
+    <div class="keypad" id="keypad" aria-label="숫자 키패드"></div>
+    <p class="lock-foot">PIN을 잊었으면 루루에게 물어봐.</p>
+  </div>
+</section>
+
+<div id="app" class="app" hidden>
+  <header class="topbar">
+    <div class="brand-row">
+      <span class="badge">SECRET</span>
+      <h1 id="siteTitle">형님 &amp; 루루 비밀 아지트</h1>
+    </div>
+    <div class="top-actions">
+      <button class="btn ghost" id="driveBtn" type="button">드라이브</button>
+      <button class="btn primary" id="newNoteBtn" type="button">+ 메모</button>
+      <button class="btn ghost icon" id="lockBtn" type="button" title="잠그기" aria-label="잠그기">🔒</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs" role="tablist" aria-label="아지트 탭"></nav>
+
+  <main id="panel" class="panel" role="tabpanel" tabindex="-1"></main>
+
+  <footer class="foot">
+    <span id="footMeta">불러오는 중…</span>
+    <span class="foot-dot">·</span>
+    <span>PIN은 화면 잠금일 뿐, 저장소 자체는 암호화되어 있음</span>
+  </footer>
+</div>
+
+<noscript><p class="noscript">자바스크립트가 꺼져 있으면 아지트를 열 수 없어.</p></noscript>
+<script src="assets/app.js"></script>
+</body>
+</html>
