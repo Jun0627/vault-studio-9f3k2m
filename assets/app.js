@@ -72,13 +72,17 @@
   /* ---------- cipher ---------- */
   function fetchEnc() {
     if (!encPromise) {
-      encPromise = fetch(DATA_URL, { cache: 'no-store' }).then((r) => {
-        if (!r.ok) throw new Error('http ' + r.status);
-        return r.json();
-      }).catch((err) => {
-        encPromise = null;
-        throw err;
-      });
+      if (window.__VAULT_DATA__) {
+        encPromise = Promise.resolve(window.__VAULT_DATA__);
+      } else {
+        encPromise = fetch(DATA_URL, { cache: 'no-store' }).then((r) => {
+          if (!r.ok) throw new Error('http ' + r.status);
+          return r.json();
+        }).catch((err) => {
+          encPromise = null;
+          throw err;
+        });
+      }
     }
     return encPromise;
   }
@@ -199,6 +203,7 @@
   }
 
   function renderShell() {
+    content.meta = content.meta || {};
     $('#siteTitle').textContent = content.meta.title || '비밀 아지트';
     $('#footMeta').textContent = '업데이트 ' + (content.meta.updated || '—');
     tabsEl.innerHTML = '';
@@ -213,8 +218,9 @@
       b.addEventListener('click', () => selectTab(t.id, true));
       tabsEl.appendChild(b);
     });
-    const fromHash = decodeURIComponent(location.hash.replace('#', ''));
-    const first = content.tabs.find((t) => t.id === fromHash) ? fromHash : content.tabs[0].id;
+    let fromHash = '';
+    try { fromHash = decodeURIComponent(location.hash.replace('#', '')); } catch (e) { fromHash = ''; }
+    const first = content.tabs.some((t) => t.id === fromHash) ? fromHash : content.tabs[0].id;
     selectTab(first, false);
   }
 
@@ -621,7 +627,8 @@
   document.addEventListener('pointerdown', () => { if (!appEl.hidden) resetIdle(); }, { passive: true });
   window.addEventListener('hashchange', () => {
     if (!content) return;
-    const id = decodeURIComponent(location.hash.replace('#', ''));
+    let id = '';
+    try { id = decodeURIComponent(location.hash.replace('#', '')); } catch (e) { id = ''; }
     if (id && id !== activeTabId) selectTab(id, false);
   });
 })();
