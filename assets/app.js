@@ -46,6 +46,15 @@
     msgEl.textContent = text || '';
     msgEl.className = 'lock-msg' + (kind ? ' ' + kind : '');
   }
+  let toastTimer = 0;
+  function toast(text, kind) {
+    const t = document.getElementById('toast');
+    if (!t) return;
+    t.textContent = text;
+    t.className = 'toast show' + (kind ? ' ' + kind : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = 'toast' + (kind ? ' ' + kind : ''); }, 2800);
+  }
   function drawDots() {
     Array.from(dotsEl.children).forEach((d, i) => d.classList.toggle('on', i < pinBuf.length));
   }
@@ -66,6 +75,9 @@
       encPromise = fetch(DATA_URL, { cache: 'no-store' }).then((r) => {
         if (!r.ok) throw new Error('http ' + r.status);
         return r.json();
+      }).catch((err) => {
+        encPromise = null;
+        throw err;
       });
     }
     return encPromise;
@@ -353,7 +365,7 @@
       if (!body) { ta.focus(); return; }
       const notes = loadNotes();
       notes.push({ id: newId(), body, at: Date.now() });
-      if (!saveNotes(notes)) { setMsg('저장 공간이 꽉 찼어.', 'err'); return; }
+      if (!saveNotes(notes)) { toast('저장 공간이 꽉 찼어. 오래된 메모를 지워줘.', 'err'); return; }
       ta.value = '';
       refresh();
       ta.focus();
@@ -384,7 +396,7 @@
         const data = JSON.parse(await f.text());
         const incoming = Array.isArray(data) ? data : (Array.isArray(data.notes) ? data.notes : []);
         const valid = incoming.filter((n) => n && typeof n.body === 'string');
-        if (!valid.length) { setMsg('불러올 메모가 없어.', 'err'); return; }
+        if (!valid.length) { toast('불러올 메모가 없어.', 'err'); return; }
         const notes = loadNotes();
         const have = new Set(notes.map((n) => n.id));
         let added = 0;
@@ -396,10 +408,9 @@
         });
         saveNotes(notes);
         refresh();
-        setMsg(added + '개 메모를 불러왔어.', 'ok');
-        setTimeout(() => setMsg(''), 2500);
+        toast(added + '개 메모를 불러왔어.', 'ok');
       } catch (e) {
-        setMsg('JSON 파일을 읽지 못했어.', 'err');
+        toast('JSON 파일을 읽지 못했어.', 'err');
       }
     });
 
@@ -566,17 +577,16 @@
         let total = existing.reduce((s, f) => s + (f.size || 0), 0);
         for (const f of files) {
           if (total + f.size > SHELF_LIMIT) {
-            setMsg('파일함이 200MB를 넘어. 큰 파일은 드라이브에 올려줘.', 'err');
+            toast('파일함이 200MB를 넘어. 큰 파일은 드라이브에 올려줘.', 'err');
             break;
           }
           await shelfPut({ id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), name: f.name, size: f.size, type: f.type, blob: f, at: Date.now() });
           total += f.size;
         }
         refresh();
-        setMsg('파일함에 담았어.', 'ok');
-        setTimeout(() => setMsg(''), 2200);
+        toast('파일함에 담았어. (이 브라우저에만)', 'ok');
       } catch (e) {
-        setMsg('파일을 담지 못했어. 용량을 확인해줘.', 'err');
+        toast('파일을 담지 못했어. 용량을 확인해줘.', 'err');
       }
     });
 
