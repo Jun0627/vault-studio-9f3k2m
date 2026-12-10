@@ -99,7 +99,13 @@
       base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']
     );
     const plain = await subtle.decrypt(
-      { name: 'AES-GCM', iv: b64d(blob.nonce), tagLength: 128 }, key, b64d(blob.ct)
+      {
+        name: 'AES-GCM',
+        iv: b64d(blob.nonce),
+        tagLength: 128,
+        additionalData: new TextEncoder().encode('vault-v1')
+      },
+      key, b64d(blob.ct)
     );
     return JSON.parse(new TextDecoder().decode(plain));
   }
