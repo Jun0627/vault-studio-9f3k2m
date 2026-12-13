@@ -339,7 +339,7 @@ body.modal-open{overflow:hidden}
 }
 @keyframes pop{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
 .modal-head{
-  display:flex;gap:14px;align-items:flex-start;padding:18px 20px 14px;
+  display:flex;gap:14px;align-items:flex-start;padding:18px 20px 14px;flex:0 0 auto;
   border-bottom:1px solid rgba(27,42,66,.9);
   background:linear-gradient(180deg,rgba(20,34,55,.9),rgba(12,20,33,.9));
 }
@@ -357,7 +357,7 @@ body.modal-open{overflow:hidden}
 }
 .modal-x:hover{color:#fff;border-color:var(--line-2)}
 .modal-nav{
-  display:flex;gap:7px;overflow-x:auto;padding:11px 20px;
+  display:flex;gap:7px;overflow-x:auto;padding:11px 20px;flex:0 0 auto;
   border-bottom:1px solid rgba(27,42,66,.8);scrollbar-width:none;
 }
 .modal-nav::-webkit-scrollbar{display:none}
