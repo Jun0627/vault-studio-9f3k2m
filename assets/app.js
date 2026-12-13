@@ -405,6 +405,7 @@
     box.setAttribute('aria-label', (p.caption || '이미지') + ' 크게 보기');
     const back = el('div', 'zoom-back');
     back.addEventListener('click', closeZoom);
+    box.addEventListener('click', (e) => { if (e.target === box) closeZoom(); });
     const shot = el('img', 'zoom-img');
     shot.src = p.src;
     shot.alt = p.alt || p.caption || '';
