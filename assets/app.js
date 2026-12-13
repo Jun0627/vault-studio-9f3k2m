@@ -188,6 +188,7 @@
   }
 
   function lockNow() {
+    closeDetail(true);
     content = null;
     activeTabId = null;
     pinBuf = '';
@@ -225,9 +226,18 @@
       tabsEl.appendChild(b);
     });
     let fromHash = '';
-    try { fromHash = decodeURIComponent(location.hash.replace('#', '')); } catch (e) { fromHash = ''; }
+    let fromDetail = '';
+    try {
+      const parts = decodeURIComponent(location.hash.replace('#', '')).split(':');
+      fromHash = parts[0] || '';
+      fromDetail = parts[1] || '';
+    } catch (e) { fromHash = ''; fromDetail = ''; }
     const first = content.tabs.some((t) => t.id === fromHash) ? fromHash : content.tabs[0].id;
     selectTab(first, false);
+    if (fromDetail) {
+      const d = findDetail(fromDetail);
+      if (d) openDetail(d);
+    }
   }
 
   function selectTab(id, pushHash) {
@@ -253,9 +263,10 @@
 
   /* ---------- section renderers ---------- */
   function sectionNode(sec) {
-    const card = el('section', 'card');
-    if (sec.title) card.appendChild(el('h3', null, sec.title));
+    const card = el('section', 'card' + (sec.kind === 'detail' ? ' card-detail' : ''));
+    if (sec.title && sec.kind !== 'detail') card.appendChild(el('h3', null, sec.title));
     switch (sec.kind) {
+      case 'detail': card.appendChild(detailNode(sec)); break;
       case 'kv': card.appendChild(kvNode(sec.rows || [])); break;
       case 'list': card.appendChild(listNode(sec.items || [])); break;
       case 'steps': card.appendChild(stepsNode(sec.items || [])); break;
@@ -313,6 +324,154 @@
       box.appendChild(a);
     });
     return box;
+  }
+
+  /* ---------- detail card + in-site modal ---------- */
+  function detailNode(sec) {
+    const wrap = el('div', 'detail-wrap');
+    const btn = el('button', 'detail-hit');
+    btn.type = 'button';
+    btn.setAttribute('aria-haspopup', 'dialog');
+    btn.appendChild(el('span', 'd-icon', sec.icon || '📌'));
+    const txt = el('span', 'd-text');
+    if (sec.tag) txt.appendChild(el('span', 'd-tag', sec.tag));
+    txt.appendChild(el('span', 'd-name', sec.title || '상세 보기'));
+    if (sec.desc) txt.appendChild(el('span', 'd-desc', sec.desc));
+    btn.appendChild(txt);
+    btn.appendChild(el('span', 'd-cta', sec.cta || '열기'));
+    btn.addEventListener('click', () => openDetail(sec));
+    wrap.appendChild(btn);
+    if (Array.isArray(sec.badges) && sec.badges.length) {
+      const chips = el('div', 'd-chips');
+      sec.badges.forEach((b) => chips.appendChild(el('span', 'd-chip', b)));
+      wrap.appendChild(chips);
+    }
+    return wrap;
+  }
+
+  let modalEl = null;
+  let openDetailId = null;
+  let lastFocus = null;
+
+  function findDetail(id) {
+    if (!content || !id) return null;
+    const tab = content.tabs.find((t) => t.id === activeTabId);
+    if (!tab) return null;
+    return (tab.sections || []).find((s) => s.kind === 'detail' && s.id === id) || null;
+  }
+
+  function groupNode(g, i) {
+    const box = el('section', 'dgroup');
+    box.id = 'dgrp-' + i;
+    const h = el('h3', 'dg-title');
+    h.appendChild(el('span', 'dg-num', String(i + 1)));
+    h.appendChild(el('span', 'dg-name', g.title || ''));
+    box.appendChild(h);
+    if (g.tag) box.appendChild(el('span', 'dg-tag', g.tag));
+    (g.parts || []).forEach((p) => box.appendChild(partNode(p)));
+    return box;
+  }
+
+  function partNode(p) {
+    switch (p.kind) {
+      case 'h': return el('h4', 'dp-h', p.text || '');
+      case 'p': return el('p', 'dp-p', p.text || '');
+      case 'steps': return stepsNode(p.items || []);
+      case 'list': return listNode(p.items || []);
+      case 'kv': return kvNode(p.rows || []);
+      case 'callout': {
+        const tone = p.tone || 'info';
+        const c = el('div', 'dp-call ' + tone);
+        c.appendChild(el('span', 'dp-call-ic', tone === 'warn' ? '⚠' : tone === 'ok' ? '✓' : 'ⓘ'));
+        c.appendChild(el('span', 'dp-call-tx', p.text || ''));
+        return c;
+      }
+      default: return el('p', 'dp-p', p.text || '');
+    }
+  }
+
+  function openDetail(sec) {
+    if (!sec) return;
+    closeDetail(true);
+    openDetailId = sec.id || '';
+    lastFocus = document.activeElement;
+
+    const dlg = el('div', 'modal');
+    dlg.setAttribute('role', 'dialog');
+    dlg.setAttribute('aria-modal', 'true');
+    dlg.setAttribute('aria-labelledby', 'detailTitle');
+
+    const back = el('div', 'modal-back');
+    back.addEventListener('click', () => closeDetail());
+    dlg.appendChild(back);
+
+    const panel = el('div', 'modal-panel');
+    const head = el('header', 'modal-head');
+    const htxt = el('div', 'mh-text');
+    if (sec.tag) htxt.appendChild(el('span', 'mh-tag', sec.tag));
+    const h2 = el('h2', 'mh-title', sec.title || '상세');
+    h2.id = 'detailTitle';
+    htxt.appendChild(h2);
+    if (sec.desc) htxt.appendChild(el('p', 'mh-desc', sec.desc));
+    const x = el('button', 'modal-x', '✕');
+    x.type = 'button';
+    x.setAttribute('aria-label', '닫기');
+    x.addEventListener('click', () => closeDetail());
+    head.append(htxt, x);
+    panel.appendChild(head);
+
+    const groups = sec.groups || [];
+    if (groups.length > 1) {
+      const nav = el('nav', 'modal-nav');
+      nav.setAttribute('aria-label', '공략 목차');
+      groups.forEach((g, i) => {
+        const b = el('button', 'mn-chip', String(i + 1) + '. ' + (g.title || ''));
+        b.type = 'button';
+        b.addEventListener('click', () => {
+          const target = panel.querySelector('#dgrp-' + i);
+          if (target) target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        });
+        nav.appendChild(b);
+      });
+      panel.appendChild(nav);
+    }
+
+    const body = el('div', 'modal-body');
+    groups.forEach((g, i) => body.appendChild(groupNode(g, i)));
+    if (sec.foot) body.appendChild(el('p', 'modal-foot', sec.foot));
+    panel.appendChild(body);
+    dlg.appendChild(panel);
+    document.body.appendChild(dlg);
+    modalEl = dlg;
+    document.body.classList.add('modal-open');
+    if (activeTabId && openDetailId) history.replaceState(null, '', '#' + activeTabId + ':' + openDetailId);
+    x.focus();
+  }
+
+  function closeDetail(silent) {
+    if (!modalEl) return;
+    modalEl.remove();
+    modalEl = null;
+    document.body.classList.remove('modal-open');
+    const had = openDetailId;
+    openDetailId = null;
+    if (!silent) {
+      if (content) {
+        const at = activeTabId || (content.tabs[0] && content.tabs[0].id) || '';
+        history.replaceState(null, '', at ? '#' + at : location.pathname);
+      }
+      if (had && lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+  }
+
+  function trapTab(e) {
+    if (!modalEl) return;
+    const f = modalEl.querySelectorAll('button, a[href], [tabindex]:not([tabindex="-1"])');
+    if (!f.length) return;
+    const first = f[0];
+    const last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   }
 
   /* ---------- notes ---------- */
@@ -624,6 +783,10 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    if (modalEl) {
+      if (e.key === 'Escape') { e.preventDefault(); closeDetail(); return; }
+      if (e.key === 'Tab') { trapTab(e); return; }
+    }
     if (!appEl.hidden) { resetIdle(); return; }
     if (!lockEl.hidden) {
       if (/^[0-9]$/.test(e.key)) { e.preventDefault(); press(e.key); }
@@ -634,7 +797,18 @@
   window.addEventListener('hashchange', () => {
     if (!content) return;
     let id = '';
-    try { id = decodeURIComponent(location.hash.replace('#', '')); } catch (e) { id = ''; }
+    let mid = '';
+    try {
+      const parts = decodeURIComponent(location.hash.replace('#', '')).split(':');
+      id = parts[0] || '';
+      mid = parts[1] || '';
+    } catch (e) { id = ''; mid = ''; }
     if (id && id !== activeTabId) selectTab(id, false);
+    if (mid) {
+      const d = findDetail(mid);
+      if (d && mid !== openDetailId) openDetail(d);
+    } else if (openDetailId) {
+      closeDetail(true);
+    }
   });
 })();
