@@ -372,6 +372,63 @@
     return box;
   }
 
+  function figureNode(p) {
+    const fig = el('figure', 'dp-fig');
+    const hit = el('button', 'dp-fig-hit');
+    hit.type = 'button';
+    hit.setAttribute('aria-label', (p.caption || '이미지') + ' — 크게 보기');
+    const img = el('img', 'dp-fig-img');
+    img.src = p.src || '';
+    img.alt = p.alt || p.caption || '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    hit.appendChild(img);
+    hit.appendChild(el('span', 'dp-fig-zoom', '⤢ 크게 보기'));
+    hit.addEventListener('click', () => openZoom(p));
+    fig.appendChild(hit);
+    if (p.caption || p.credit) {
+      const cap = el('figcaption', 'dp-fig-cap');
+      if (p.caption) cap.appendChild(el('span', 'dp-fig-tx', p.caption));
+      if (p.credit) cap.appendChild(el('span', 'dp-fig-cr', p.credit));
+      fig.appendChild(cap);
+    }
+    return fig;
+  }
+
+  let zoomEl = null;
+  function openZoom(p) {
+    if (!p || !p.src) return;
+    closeZoom();
+    const box = el('div', 'zoom');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', (p.caption || '이미지') + ' 크게 보기');
+    const back = el('div', 'zoom-back');
+    back.addEventListener('click', closeZoom);
+    const shot = el('img', 'zoom-img');
+    shot.src = p.src;
+    shot.alt = p.alt || p.caption || '';
+    const x = el('button', 'zoom-x', '✕');
+    x.type = 'button';
+    x.setAttribute('aria-label', '닫기');
+    x.addEventListener('click', closeZoom);
+    box.append(back, shot, x);
+    if (p.caption) {
+      const cap = el('p', 'zoom-cap');
+      cap.appendChild(el('span', 'zoom-tx', p.caption));
+      if (p.credit) cap.appendChild(el('span', 'zoom-cr', p.credit));
+      box.appendChild(cap);
+    }
+    document.body.appendChild(box);
+    zoomEl = box;
+    x.focus();
+  }
+  function closeZoom() {
+    if (!zoomEl) return;
+    zoomEl.remove();
+    zoomEl = null;
+  }
+
   function partNode(p) {
     switch (p.kind) {
       case 'h': return el('h4', 'dp-h', p.text || '');
@@ -379,6 +436,7 @@
       case 'steps': return stepsNode(p.items || []);
       case 'list': return listNode(p.items || []);
       case 'kv': return kvNode(p.rows || []);
+      case 'figure': return figureNode(p);
       case 'callout': {
         const tone = p.tone || 'info';
         const c = el('div', 'dp-call ' + tone);
@@ -450,6 +508,7 @@
 
   function closeDetail(silent) {
     if (!modalEl) return;
+    closeZoom();
     modalEl.remove();
     modalEl = null;
     document.body.classList.remove('modal-open');
@@ -783,6 +842,9 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    if (zoomEl) {
+      if (e.key === 'Escape') { e.preventDefault(); closeZoom(); return; }
+    }
     if (modalEl) {
       if (e.key === 'Escape') { e.preventDefault(); closeDetail(); return; }
       if (e.key === 'Tab') { trapTab(e); return; }
