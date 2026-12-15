@@ -865,7 +865,7 @@
     const parts = [];
     if (eok) parts.push(eok.toLocaleString('ko-KR') + '억');
     if (man) parts.push(man.toLocaleString('ko-KR') + '만');
-    if (rest) parts.push(String(rest));
+    if (rest) parts.push(rest.toLocaleString('ko-KR'));
     return parts.join(' ');
   }
   function nxPct(s) {
