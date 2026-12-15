@@ -276,6 +276,7 @@
       case 'files': card.appendChild(linkListNode(sec.items || [], false)); break;
       case 'notes': card.appendChild(notesWidget()); break;
       case 'fileshelf': card.appendChild(shelfWidget()); break;
+      case 'nexon': card.appendChild(nexonWidget()); break;
       default: break;
     }
     if (sec.foot) card.appendChild(el('p', 'foot', sec.foot));
@@ -822,6 +823,430 @@
     });
 
     refresh();
+    return wrap;
+  }
+
+  /* ---------- Nexon Open API · 메이플 캐릭터 실시간 조회 ---------- */
+  const NX_BASE = 'https://open.api.nexon.com/maplestory/v1';
+  const NX_KEY_STORE = 'azit_nexon_api_key';
+  const NX_RECENT_STORE = 'azit_nexon_recent';
+
+  function nxRead(key, def) {
+    try {
+      const v = localStorage.getItem(key);
+      return v == null ? def : v;
+    } catch (e) { return def; }
+  }
+  function nxWrite(key, val) {
+    try { localStorage.setItem(key, val); return true; } catch (e) { return false; }
+  }
+  function nxDrop(key) {
+    try { localStorage.removeItem(key); } catch (e) { /* ignore */ }
+  }
+  function nxYesterday() {
+    const d = new Date(Date.now() + 9 * 3600 * 1000);
+    d.setUTCDate(d.getUTCDate() - 1);
+    return d.toISOString().slice(0, 10);
+  }
+  function nxInt(s) {
+    const v = Number(String(s == null ? '' : s).replace(/[^0-9.-]/g, ''));
+    return isFinite(v) ? v : null;
+  }
+  function nxNum(s) {
+    const v = nxInt(s);
+    return v == null ? String(s == null ? '' : s) : v.toLocaleString('ko-KR');
+  }
+  function nxBig(s) {
+    const v = nxInt(s);
+    if (v == null || v <= 0) return '';
+    const eok = Math.floor(v / 1e8);
+    const man = Math.floor((v % 1e8) / 1e4);
+    const rest = v % 1e4;
+    const parts = [];
+    if (eok) parts.push(eok.toLocaleString('ko-KR') + '억');
+    if (man) parts.push(man.toLocaleString('ko-KR') + '만');
+    if (rest) parts.push(String(rest));
+    return parts.join(' ');
+  }
+  function nxPct(s) {
+    const t = String(s == null ? '' : s).trim();
+    if (!t) return '';
+    return /%$/.test(t) ? t : t + '%';
+  }
+
+  function nxApi(path, params, key) {
+    const url = new URL(NX_BASE + path);
+    Object.keys(params).forEach((k) => {
+      if (params[k] != null && params[k] !== '') url.searchParams.set(k, params[k]);
+    });
+    return fetch(url.toString(), {
+      headers: { 'x-nxopen-api-key': key },
+      cache: 'no-store'
+    }).then((res) => {
+      if (res.ok) return res.json();
+      return res.json().catch(() => null).then((body) => {
+        const e = new Error('api_' + res.status);
+        e.status = res.status;
+        e.apiName = (body && body.error && body.error.name) || '';
+        throw e;
+      });
+    }, () => {
+      const e = new Error('network');
+      e.network = true;
+      throw e;
+    });
+  }
+
+  function nxErrText(e) {
+    if (!e) return '조회에 실패했어. 잠시 뒤 다시 시도해줘.';
+    if (e.network) return 'Nexon 서버에 연결하지 못했어. 인터넷 연결이나 광고 차단 확장을 확인해줘.';
+    const n = e.apiName || '';
+    if (n === 'OPENAPI00003' || n === 'OPENAPI00005' || e.status === 401) {
+      return 'API 키가 유효하지 않아. openapi.nexon.com에서 키를 다시 복사해 넣어줘.';
+    }
+    if (e.status === 403) return '이 키로는 조회 권한이 없어(키 정지·삭제 등). 키 상태를 확인해줘.';
+    if (e.status === 429 || n === 'OPENAPI00007') return '호출 한도를 넘었어. 키 하나당 하루 1,000회까지라 잠시 뒤(또는 내일) 다시 조회해줘.';
+    if (e.status === 400) return '닉네임을 찾지 못했어. 철자와 서버를 확인하고 다시 조회해줘.';
+    if (e.status >= 500) return 'Nexon API가 잠시 불안정해(점검 중일 수 있어). 조금 뒤 다시 시도해줘.';
+    return '조회에 실패했어. (' + (n || 'HTTP ' + e.status) + ')';
+  }
+
+  function nxStatMap(stat) {
+    const m = {};
+    ((stat && stat.final_stat) || []).forEach((s) => {
+      if (s && s.stat_name) m[s.stat_name] = s.stat_value == null ? '' : String(s.stat_value);
+    });
+    return m;
+  }
+
+  function nxGradeCls(g) {
+    const t = String(g || '');
+    if (t.indexOf('레전') === 0) return 'legend';
+    if (t.indexOf('유니') === 0) return 'unique';
+    if (t.indexOf('에픽') === 0) return 'epic';
+    if (t.indexOf('레어') === 0) return 'rare';
+    return '';
+  }
+  function nxGradeShort(g) {
+    const t = String(g || '');
+    if (t.indexOf('레전') === 0) return '레전';
+    if (t.indexOf('유니') === 0) return '유니';
+    if (t.indexOf('에픽') === 0) return '에픽';
+    if (t.indexOf('레어') === 0) return '레어';
+    return '';
+  }
+
+  function nxItemNode(it) {
+    const d = el('details', 'nx-item');
+    const sum = el('summary', 'nx-item-sum');
+    if (it.item_icon) {
+      const ic = el('img', 'nx-item-ic');
+      ic.src = it.item_icon;
+      ic.alt = '';
+      ic.loading = 'lazy';
+      sum.appendChild(ic);
+    }
+    const txt = el('span', 'nx-item-txt');
+    txt.appendChild(el('span', 'nx-item-slot', it.item_equipment_slot || ''));
+    txt.appendChild(el('span', 'nx-item-name', it.item_name || ''));
+    sum.appendChild(txt);
+    if (it.starforce && nxInt(it.starforce) > 0) sum.appendChild(el('span', 'nx-star', '★' + it.starforce));
+    const pg = it.potential_option_grade || '';
+    const ag = it.additional_potential_option_grade || '';
+    if (nxGradeCls(pg)) {
+      const b = el('span', 'nx-badge g-' + nxGradeCls(pg), '잠 ' + nxGradeShort(pg));
+      b.title = '잠재 등급 ' + pg;
+      sum.appendChild(b);
+    }
+    if (nxGradeCls(ag)) {
+      const b = el('span', 'nx-badge g-' + nxGradeCls(ag) + ' ap', '에디 ' + nxGradeShort(ag));
+      b.title = '에디셔널 등급 ' + ag;
+      sum.appendChild(b);
+    }
+
+    const body = el('div', 'nx-item-body');
+    const pot = [it.potential_option_1, it.potential_option_2, it.potential_option_3].filter(Boolean);
+    const add = [it.additional_potential_option_1, it.additional_potential_option_2, it.additional_potential_option_3].filter(Boolean);
+    if (pot.length) {
+      body.appendChild(el('span', 'nx-opt-h', '잠재'));
+      pot.forEach((l) => body.appendChild(el('span', 'nx-opt', l)));
+    }
+    if (add.length) {
+      body.appendChild(el('span', 'nx-opt-h', '에디셔널'));
+      add.forEach((l) => body.appendChild(el('span', 'nx-opt ap', l)));
+    }
+    if (!pot.length && !add.length) body.appendChild(el('span', 'nx-opt none', '잠재 옵션 없음'));
+    d.append(sum, body);
+    return d;
+  }
+
+  function paintNexonResult(box, basic, statJob, equipJob, unionJob) {
+    box.innerHTML = '';
+    const card = el('div', 'nx-card');
+    const sm = nxStatMap(statJob && statJob.ok ? statJob.v : null);
+    const union = unionJob && unionJob.ok ? unionJob.v : null;
+
+    const hero = el('div', 'nx-hero');
+    if (basic.character_image) {
+      const img = el('img', 'nx-img');
+      img.src = basic.character_image;
+      img.alt = (basic.character_name || '캐릭터') + ' 외형';
+      img.loading = 'lazy';
+      hero.appendChild(img);
+    }
+    const who = el('div', 'nx-who');
+    who.appendChild(el('h4', 'nx-name', basic.character_name || '이름 없음'));
+    const bits = [];
+    if (basic.character_level) bits.push('Lv.' + basic.character_level);
+    if (basic.character_class) bits.push(basic.character_class);
+    if (basic.world_name) bits.push(basic.world_name);
+    if (basic.character_guild_name) bits.push('길드 ' + basic.character_guild_name);
+    who.appendChild(el('p', 'nx-sub', bits.join(' · ') || '—'));
+    if (basic.character_exp_rate) who.appendChild(el('p', 'nx-exp', '경험치 ' + nxPct(basic.character_exp_rate)));
+
+    const power = el('div', 'nx-power');
+    power.appendChild(el('span', 'nx-power-lab', '전투력'));
+    const powerVal = sm['전투력'];
+    power.appendChild(el('strong', 'nx-power-val', powerVal ? (nxBig(powerVal) || nxNum(powerVal)) : '—'));
+    if (powerVal && nxBig(powerVal)) power.appendChild(el('span', 'nx-power-raw', nxNum(powerVal)));
+    who.appendChild(power);
+    hero.appendChild(who);
+    card.appendChild(hero);
+
+    const tiles = el('div', 'nx-tiles');
+    function tile(label, value, note) {
+      if (value == null || value === '') return;
+      const t = el('div', 'nx-tile');
+      t.appendChild(el('span', 'nx-tile-l', label));
+      t.appendChild(el('strong', 'nx-tile-v', value));
+      if (note) t.appendChild(el('span', 'nx-tile-n', note));
+      tiles.appendChild(t);
+    }
+    if (union && union.union_level) {
+      tile('유니온', 'Lv.' + nxNum(union.union_level), union.union_grade || '');
+    }
+    tile('스탯공격력(최대)', nxNum(sm['최대 스탯공격력']));
+    tile('보스 데미지', nxPct(sm['보스 몬스터 데미지']));
+    tile('방어율 무시', nxPct(sm['방어율 무시']));
+    tile('크리티컬 데미지', nxPct(sm['크리티컬 데미지']));
+    tile('최종 데미지', nxPct(sm['최종 데미지']));
+    const mains = ['STR', 'DEX', 'INT', 'LUK']
+      .map((k) => ({ k: k, v: nxInt(sm[k]) }))
+      .filter((x) => x.v != null && x.v > 0)
+      .sort((a, b) => b.v - a.v);
+    if (mains.length) tile('주스탯 ' + mains[0].k, mains[0].v.toLocaleString('ko-KR'));
+    tile('아케인포스', nxNum(sm['아케인포스']));
+    tile('어센틱포스', nxNum(sm['어센틱포스']));
+    if (tiles.children.length) card.appendChild(tiles);
+
+    const eq = equipJob && equipJob.ok ? (equipJob.v.item_equipment || []) : [];
+    if (eq.length) {
+      const sec = el('div', 'nx-eq');
+      const head = el('div', 'nx-eq-head');
+      head.appendChild(el('span', 'nx-label', '장착 장비'));
+      head.appendChild(el('span', 'nx-count', eq.length + '개'));
+      sec.appendChild(head);
+      const list = el('div', 'nx-eq-list');
+      eq.forEach((it) => list.appendChild(nxItemNode(it)));
+      sec.appendChild(list);
+      card.appendChild(sec);
+    }
+
+    const miss = [];
+    if (statJob && !statJob.ok) miss.push('스탯');
+    if (equipJob && !equipJob.ok) miss.push('장비');
+    if (unionJob && !unionJob.ok) miss.push('유니온');
+    if (miss.length) {
+      card.appendChild(el('p', 'nx-warn', miss.join(' · ') + ' 정보는 못 가져왔어. 잠시 뒤 다시 조회해보자.'));
+    }
+    box.appendChild(card);
+  }
+
+  function nexonWidget() {
+    const wrap = el('div', 'nx');
+    wrap.appendChild(el('p', 'nx-intro', '닉네임을 넣고 조회하면 넥슨 Open API로 지금 스펙을 가져와. 키는 이 브라우저(localStorage)에만 저장되고 사이트 코드에는 들어가지 않아.'));
+
+    /* --- API 키 --- */
+    const keyBox = el('div', 'nx-block');
+    const keyHead = el('div', 'nx-block-head');
+    keyHead.appendChild(el('span', 'nx-label', 'Nexon Open API Key'));
+    const keyState = el('span', 'nx-state', '');
+    keyHead.appendChild(keyState);
+    const keyRow = el('div', 'nx-row');
+    const keyInput = el('input', 'nx-input nx-key');
+    keyInput.type = 'password';
+    keyInput.id = 'nxKey';
+    keyInput.autocomplete = 'off';
+    keyInput.spellcheck = false;
+    keyInput.placeholder = '발급받은 키 붙여넣기';
+    keyInput.setAttribute('aria-label', 'Nexon Open API 키');
+    const keySave = el('button', 'tiny', '저장');
+    keySave.type = 'button';
+    const keyClear = el('button', 'tiny danger', '지우기');
+    keyClear.type = 'button';
+    keyRow.append(keyInput, keySave, keyClear);
+    keyBox.append(keyHead, keyRow);
+    const keyLink = el('a', 'nx-keylink', '키 발급 · 관리 (openapi.nexon.com) ↗');
+    keyLink.href = 'https://openapi.nexon.com';
+    keyLink.target = '_blank';
+    keyLink.rel = 'noopener noreferrer';
+    keyBox.appendChild(keyLink);
+    wrap.appendChild(keyBox);
+
+    const stored = nxRead(NX_KEY_STORE, '');
+    if (stored) keyInput.value = stored;
+
+    function paintKeyState() {
+      const v = keyInput.value.trim();
+      if (!v) {
+        keyState.textContent = '키 없음';
+        keyState.className = 'nx-state off';
+        return;
+      }
+      const saved = nxRead(NX_KEY_STORE, '');
+      if (saved && saved === v) {
+        keyState.textContent = '저장됨';
+        keyState.className = 'nx-state on';
+      } else {
+        keyState.textContent = '저장 안 됨';
+        keyState.className = 'nx-state warn';
+      }
+    }
+
+    let saveTimer = 0;
+    keyInput.addEventListener('input', () => {
+      paintKeyState();
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        const v = keyInput.value.trim();
+        if (!v) return;
+        if (nxWrite(NX_KEY_STORE, v)) paintKeyState();
+      }, 600);
+    });
+    keySave.addEventListener('click', () => {
+      const v = keyInput.value.trim();
+      if (!v) { keyInput.focus(); toast('키를 먼저 붙여넣어줘.', 'err'); return; }
+      if (!nxWrite(NX_KEY_STORE, v)) { toast('저장 공간이 부족해 키를 저장하지 못했어.', 'err'); return; }
+      paintKeyState();
+      toast('키를 이 브라우저에 저장했어.', 'ok');
+    });
+    keyClear.addEventListener('click', () => {
+      nxDrop(NX_KEY_STORE);
+      keyInput.value = '';
+      paintKeyState();
+      toast('저장한 키를 지웠어.', 'ok');
+    });
+    paintKeyState();
+
+    /* --- 닉네임 조회 --- */
+    const searchBox = el('div', 'nx-block');
+    const searchRow = el('div', 'nx-row');
+    const nameInput = el('input', 'nx-input');
+    nameInput.type = 'text';
+    nameInput.id = 'nxName';
+    nameInput.placeholder = '캐릭터 닉네임';
+    nameInput.maxLength = 20;
+    nameInput.autocomplete = 'off';
+    nameInput.spellcheck = false;
+    nameInput.setAttribute('aria-label', '캐릭터 닉네임');
+    const goBtn = el('button', 'btn primary nx-go', '조회');
+    goBtn.type = 'button';
+    searchRow.append(nameInput, goBtn);
+    const chips = el('div', 'nx-chips');
+    const status = el('p', 'nx-status', '');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    searchBox.append(searchRow, chips, status);
+    wrap.appendChild(searchBox);
+
+    const result = el('div', 'nx-result');
+    wrap.appendChild(result);
+
+    function recentNames() {
+      try {
+        const raw = JSON.parse(nxRead(NX_RECENT_STORE, '[]'));
+        return Array.isArray(raw) ? raw.filter((x) => typeof x === 'string' && x).slice(0, 5) : [];
+      } catch (e) { return []; }
+    }
+    function pushRecent(name) {
+      const list = recentNames().filter((x) => x !== name);
+      list.unshift(name);
+      nxWrite(NX_RECENT_STORE, JSON.stringify(list.slice(0, 5)));
+    }
+    function paintChips() {
+      const names = recentNames();
+      chips.innerHTML = '';
+      if (!names.length) { chips.hidden = true; return; }
+      chips.hidden = false;
+      names.forEach((n) => {
+        const b = el('button', 'nx-chip', n);
+        b.type = 'button';
+        b.title = n + ' 다시 조회';
+        b.addEventListener('click', () => { nameInput.value = n; search(); });
+        chips.appendChild(b);
+      });
+    }
+
+    let running = false;
+    async function search() {
+      if (running) return;
+      const key = keyInput.value.trim();
+      const name = nameInput.value.trim();
+      result.innerHTML = '';
+      if (!key) {
+        status.className = 'nx-status err';
+        status.textContent = '먼저 Nexon Open API 키를 넣고 저장해줘. openapi.nexon.com에서 발급받을 수 있어.';
+        keyInput.focus();
+        return;
+      }
+      if (!name) {
+        status.className = 'nx-status err';
+        status.textContent = '캐릭터 닉네임을 입력해줘.';
+        nameInput.focus();
+        return;
+      }
+      running = true;
+      goBtn.disabled = true;
+      goBtn.textContent = '조회 중';
+      status.className = 'nx-status';
+      status.textContent = name + ' 조회 중… 넥슨 서버 응답을 기다리는 중';
+      try {
+        const idData = await nxApi('/id', { character_name: name }, key);
+        const ocid = idData && idData.ocid;
+        if (!ocid) throw new Error('no-ocid');
+        const date = nxYesterday();
+        const jobs = await Promise.all([
+          nxApi('/character/basic', { ocid: ocid }, key),
+          nxApi('/character/stat', { ocid: ocid, date: date }, key),
+          nxApi('/character/item-equipment', { ocid: ocid, date: date }, key),
+          nxApi('/user/union', { ocid: ocid, date: date }, key)
+        ].map((p) => p.then((v) => ({ ok: true, v: v }), (e) => ({ ok: false, e: e }))));
+        if (!jobs[0].ok) throw jobs[0].e;
+        pushRecent(name);
+        paintChips();
+        paintNexonResult(result, jobs[0].v, jobs[1], jobs[2], jobs[3]);
+        status.className = 'nx-status ok';
+        status.textContent = '조회 완료 · 기준일 ' + date + ' (넥슨 데이터는 하루 전까지 나와)';
+      } catch (e) {
+        status.className = 'nx-status err';
+        status.textContent = (e && e.message === 'no-ocid')
+          ? '닉네임을 찾지 못했어. 철자를 확인해줘.'
+          : nxErrText(e);
+      } finally {
+        running = false;
+        goBtn.disabled = false;
+        goBtn.textContent = '조회';
+      }
+    }
+
+    goBtn.addEventListener('click', search);
+    nameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); search(); }
+    });
+    keyInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); nameInput.focus(); }
+    });
+    paintChips();
     return wrap;
   }
 
